@@ -1,56 +1,65 @@
-# Welcome to your Expo app 👋
+# Islamic Tube
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An Expo/React Native YouTube-inspired app for discovering Islamic videos.
 
-## Get started
+## MVP implementation
 
-1. Install dependencies
+- Appwrite-backed paginated Home feed.
+- Channel/source filtering.
+- YouTube embedded playback.
+- Search with local search history.
+- Local grouped watch history.
+- Appwrite channel/playlist ingestion function.
+- Local YouTube ingestion inspection script.
 
-   ```bash
-   npm install
-   ```
+See [docs/mvp-plan.md](docs/mvp-plan.md) for the product plan and
+[docs/appwrite-setup.md](docs/appwrite-setup.md) for backend setup.
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+Provision the Appwrite schema with:
 
 ```bash
-npm run reset-project
+npm run provision:appwrite -- --dry-run
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## Install and run
 
-### Other setup steps
+```bash
+npm install
+npx expo start
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Copy `.env.example` to `.env.local` and fill in the public Appwrite values
+before running against a configured backend. Without those values, the app
+automatically uses Demo Mode.
 
-## Learn more
+## Demo mode
 
-To learn more about developing your project with Expo, look at the following resources:
+Run the complete app without Appwrite by setting:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```text
+EXPO_PUBLIC_DEMO_MODE=true
+```
 
-## Join the community
+Demo mode includes a local catalog of Islamic video titles, sources, thumbnails,
+search results, related videos, and playable YouTube embed URLs. It is also
+automatically enabled when the Appwrite public configuration is missing.
 
-Join our community of developers creating universal apps.
+## Validation
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npm run lint
+npx tsc --noEmit
+npx expo-doctor
+npx expo export --platform web
+```
+
+## Local YouTube inspection
+
+```bash
+set YOUTUBE_API_KEY=your-key
+npm run ingest -- --channel UCxxxxxxxx
+npm run ingest -- --playlist PLxxxxxxxx
+```
+
+Set the Appwrite variables from `.env.example` as well to make this script
+upsert the fetched videos. Add `--dry-run` to print normalized JSON only.

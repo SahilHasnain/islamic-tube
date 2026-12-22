@@ -3,28 +3,35 @@
  * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
  */
 
-import '@/global.css';
-
 import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: '#171717',
+    background: '#f7f7f8',
+    backgroundElement: '#ffffff',
+    backgroundSelected: '#f0f0f2',
+    textSecondary: '#525252',
+    textTertiary: '#737373',
+    border: '#e4e4e7',
+    accent: '#b45309',
+    primary: '#2563eb',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: 'rgba(255, 255, 255, 0.92)',
+    background: '#0f0f0f',
+    backgroundElement: '#1f1f1f',
+    backgroundSelected: '#272727',
+    textSecondary: '#aaaaaa',
+    textTertiary: '#717171',
+    border: '#3f3f3f',
+    accent: '#f59e0b',
+    primary: '#2563eb',
   },
 } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type ThemeName = 'light' | 'dark';
 
 export const Fonts = Platform.select({
   ios: {
