@@ -32,5 +32,5 @@ export interface VideoSource {
 
 export interface AppwriteListResponse<T> {
   total: number;
-  documents: T[];
+  rows: T[];
 }

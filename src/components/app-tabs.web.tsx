@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   Tabs,
   TabList,
@@ -15,6 +16,12 @@ import { ThemedView } from './themed-view';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
 
+const TAB_ICONS = {
+  index: { focused: 'home', unfocused: 'home-outline' },
+  search: { focused: 'search', unfocused: 'search-outline' },
+  history: { focused: 'list', unfocused: 'list-outline' },
+} as const;
+
 export default function AppTabs() {
   return (
     <Tabs>
@@ -22,13 +29,13 @@ export default function AppTabs() {
       <TabList asChild>
         <CustomTabList>
           <TabTrigger name="index" href="/" asChild>
-            <TabButton>Home</TabButton>
+            <TabButton icon="index">Home</TabButton>
           </TabTrigger>
           <TabTrigger name="search" href="/search" asChild>
-            <TabButton>Search</TabButton>
+            <TabButton icon="search">Search</TabButton>
           </TabTrigger>
           <TabTrigger name="history" href="/history" asChild>
-            <TabButton>History</TabButton>
+            <TabButton icon="history">History</TabButton>
           </TabTrigger>
         </CustomTabList>
       </TabList>
@@ -36,12 +43,30 @@ export default function AppTabs() {
   );
 }
 
-export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+export function TabButton({
+  children,
+  isFocused,
+  icon,
+  ...props
+}: TabTriggerSlotProps & { icon?: keyof typeof TAB_ICONS }) {
+  const scheme = useColorScheme();
+  const colors = Colors[scheme === 'unspecified' ? 'light' : scheme];
+  const iconName = icon
+    ? TAB_ICONS[icon][isFocused ? 'focused' : 'unfocused']
+    : undefined;
+
   return (
     <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
       <ThemedView
         type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
         style={styles.tabButtonView}>
+        {iconName ? (
+          <Ionicons
+            name={iconName}
+            size={18}
+            color={isFocused ? colors.text : colors.textSecondary}
+          />
+        ) : null}
         <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
           {children}
         </ThemedText>
@@ -57,8 +82,8 @@ export function CustomTabList(props: TabListProps) {
   return (
     <View {...props} style={styles.tabListContainer}>
       <ThemedView type="backgroundElement" style={styles.innerContainer}>
-          <ThemedText type="smallBold" style={styles.brandText}>
-            Islamic Tube
+        <ThemedText type="smallBold" style={styles.brandText}>
+          Islamic Tube
         </ThemedText>
 
         {props.children}
@@ -107,6 +132,9 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
   },
   externalPressable: {
     flexDirection: 'row',

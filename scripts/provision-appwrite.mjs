@@ -4,29 +4,30 @@ const apiKey = process.env.APPWRITE_API_KEY || '';
 const databaseId = process.env.APPWRITE_DATABASE_ID || 'islamic-tube';
 const dryRun = process.argv.includes('--dry-run');
 
-const sourceAttributes = [
+// [type, key, options]
+const sourceColumns = [
   ['string', 'sourceId', { size: 255, required: true }],
   ['string', 'type', { size: 32, required: true }],
-  ['string', 'name', { size: 512, required: true }],
+  ['varchar', 'name', { size: 512, required: true }],
   ['string', 'channelId', { size: 255, required: false }],
   ['string', 'playlistId', { size: 255, required: false }],
-  ['boolean', 'enabled', { required: true, default: true }],
-  ['string', 'titleFilter', { size: 512, required: false }],
+  ['boolean', 'enabled', { required: false, default: true }],
+  ['varchar', 'titleFilter', { size: 512, required: false }],
   ['integer', 'minDuration', { required: false }],
   ['integer', 'maxDuration', { required: false }],
-  ['boolean', 'includeShorts', { required: true, default: false }],
+  ['boolean', 'includeShorts', { required: false, default: true }],
   ['datetime', 'lastSyncedAt', { required: false }],
 ];
 
-const videoAttributes = [
+const videoColumns = [
   ['string', 'youtubeId', { size: 64, required: true }],
-  ['string', 'title', { size: 1000, required: true }],
-  ['string', 'description', { size: 20000, required: false }],
+  ['varchar', 'title', { size: 1000, required: true }],
+  ['text', 'description', { required: false }],
   ['url', 'videoUrl', { required: true }],
   ['url', 'embedUrl', { required: false }],
   ['url', 'thumbnailUrl', { required: true }],
   ['string', 'channelId', { size: 255, required: true }],
-  ['string', 'channelName', { size: 512, required: true }],
+  ['varchar', 'channelName', { size: 512, required: true }],
   ['string', 'sourceId', { size: 255, required: true }],
   ['string', 'sourceType', { size: 32, required: true }],
   ['integer', 'duration', { required: true, min: 0 }],
@@ -51,6 +52,11 @@ const indexDefinitions = {
     ['title_search', 'fulltext', ['title']],
   ],
 };
+
+const tableDefinitions = [
+  ['sources', 'Video Sources', sourceColumns],
+  ['videos', 'Videos', videoColumns],
+];
 
 async function request(path, options = {}) {
   const response = await fetch(`${endpoint}${path}`, {
@@ -77,26 +83,43 @@ async function create(path, body) {
   return request(path, { method: 'POST', body: JSON.stringify(body) });
 }
 
-async function provisionCollection(id, name, attributes) {
-  await create(`/databases/${databaseId}/collections`, {
-    collectionId: id,
+async function waitUntilAvailable(path) {
+  if (dryRun) return;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const resource = await request(path);
+    if (resource.status === 'available' || resource.status === undefined) return;
+    if (resource.status === 'failed') {
+      throw new Error(`${path} failed: ${resource.error || 'unknown error'}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`Timed out waiting for ${path} to become available.`);
+}
+
+async function provisionTable(id, name, columns) {
+  await create(`/tablesdb/${databaseId}/tables`, {
+    tableId: id,
     name,
     permissions: ['read("any")'],
-    documentSecurity: false,
+    rowSecurity: false,
     enabled: true,
   });
-  for (const [type, key, options] of attributes) {
-    const body = { key, required: options.required, ...options };
-    delete body.size;
-    if (type === 'string') body.size = options.size;
-    await create(`/databases/${databaseId}/collections/${id}/attributes/${type}`, body);
+
+  for (const [type, key, options] of columns) {
+    await create(`/tablesdb/${databaseId}/tables/${id}/columns/${type}`, {
+      key,
+      ...options,
+    });
+    await waitUntilAvailable(`/tablesdb/${databaseId}/tables/${id}/columns/${key}`);
   }
-  for (const [key, type, attributesForIndex] of indexDefinitions[id]) {
-    await create(`/databases/${databaseId}/collections/${id}/indexes`, {
+
+  for (const [key, type, columnKeys] of indexDefinitions[id]) {
+    await create(`/tablesdb/${databaseId}/tables/${id}/indexes`, {
       key,
       type,
-      attributes: attributesForIndex,
+      columns: columnKeys,
     });
+    await waitUntilAvailable(`/tablesdb/${databaseId}/tables/${id}/indexes/${key}`);
   }
 }
 
@@ -105,11 +128,20 @@ if (!dryRun && (!projectId || !apiKey)) {
   process.exit(1);
 }
 
-await create('/databases', {
+await create('/tablesdb', {
   databaseId,
   name: 'Islamic Tube',
   enabled: true,
 });
-await provisionCollection('sources', 'Video Sources', sourceAttributes);
-await provisionCollection('videos', 'Videos', videoAttributes);
-console.log(JSON.stringify({ success: true, databaseId, collections: ['sources', 'videos'], dryRun }, null, 2));
+
+for (const [id, name, columns] of tableDefinitions) {
+  await provisionTable(id, name, columns);
+}
+
+console.log(
+  JSON.stringify(
+    { success: true, databaseId, tables: ['sources', 'videos'], dryRun },
+    null,
+    2,
+  ),
+);

@@ -22,8 +22,9 @@ export function useSearch(query: string) {
       setError(null);
       try {
         const result = await searchVideos(cleanQuery);
-        setVideos(result.documents);
+        setVideos(result.rows);
       } catch (cause) {
+        console.error('[Search] Load failed:', cause);
         setError(cause instanceof Error ? cause.message : 'Search failed.');
       } finally {
         setLoading(false);

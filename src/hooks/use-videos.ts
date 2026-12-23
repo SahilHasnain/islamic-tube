@@ -26,10 +26,11 @@ export function useVideos(sourceId?: string) {
       try {
         const result = await listVideos(PAGE_SIZE, offset, sourceId);
         setVideos((current) =>
-          refresh ? result.documents : [...current, ...result.documents],
+          refresh ? result.rows : [...current, ...result.rows],
         );
-        setHasMore(offset + result.documents.length < result.total);
+        setHasMore(offset + result.rows.length < result.total);
       } catch (cause) {
+        console.error('[Videos] Load failed:', cause);
         setError(cause instanceof Error ? cause.message : 'Unable to load videos.');
       } finally {
         if (refresh) {
@@ -49,7 +50,12 @@ export function useVideos(sourceId?: string) {
   }, [sourceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    listSources().then(setSources).catch(() => setSources([]));
+    listSources()
+      .then(setSources)
+      .catch((cause) => {
+        console.error('[Sources] Load failed:', cause);
+        setSources([]);
+      });
   }, []);
 
   return {

@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/app-header';
+import { FallbackModeBanner } from '@/components/fallback-mode-banner';
 import { VideoCard } from '@/components/video-card';
 import { useTheme } from '@/hooks/use-theme';
 import { useSearch } from '@/hooks/use-search';
@@ -33,6 +34,7 @@ export default function SearchScreen() {
         onSearchChange={setQuery}
         onSubmit={submit}
       />
+      <FallbackModeBanner />
       {!query && history.length > 0 && (
         <View style={styles.history}>
           <Text style={[styles.historyTitle, { color: theme.text }]}>Recent searches</Text>

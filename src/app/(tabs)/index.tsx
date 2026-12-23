@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/app-header';
+import { FallbackModeBanner } from '@/components/fallback-mode-banner';
 import { VideoCard } from '@/components/video-card';
 import { useTheme } from '@/hooks/use-theme';
 import { useVideos } from '@/hooks/use-videos';
@@ -41,6 +42,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: theme.background }]}>
       <AppHeader />
+      <FallbackModeBanner />
       <FlatList
         data={videos}
         key={`${layoutMode}-${columns}`}

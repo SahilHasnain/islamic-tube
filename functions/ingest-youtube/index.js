@@ -1,4 +1,4 @@
-import { Client, Databases, ID, Query } from 'node-appwrite';
+import { Client, ID, Query, TablesDB } from 'node-appwrite';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 
@@ -87,51 +87,62 @@ async function hydrateVideos(items, apiKey) {
   }));
 }
 
-async function listAllSources(databases, databaseId, collectionId) {
-  const documents = [];
+async function listAllSources(tablesDB, databaseId, tableId) {
+  const rows = [];
   let offset = 0;
   while (true) {
-    const result = await databases.listDocuments(databaseId, collectionId, [
-      Query.limit(100),
-      Query.offset(offset),
-      Query.equal('enabled', true),
-    ]);
-    documents.push(...result.documents);
-    if (result.documents.length < 100) return documents;
+    const result = await tablesDB.listRows({
+      databaseId,
+      tableId,
+      queries: [
+        Query.limit(100),
+        Query.offset(offset),
+        Query.equal('enabled', true),
+      ],
+    });
+    rows.push(...result.rows);
+    if (result.rows.length < 100) return rows;
     offset += 100;
   }
 }
 
-async function findExisting(databases, databaseId, collectionId, youtubeId) {
-  const result = await databases.listDocuments(databaseId, collectionId, [
-    Query.limit(1),
-    Query.equal('youtubeId', youtubeId),
-  ]);
-  return result.documents[0];
+async function findExisting(tablesDB, databaseId, tableId, youtubeId) {
+  const result = await tablesDB.listRows({
+    databaseId,
+    tableId,
+    queries: [Query.limit(1), Query.equal('youtubeId', youtubeId)],
+  });
+  return result.rows[0];
 }
 
 export default async ({ res, log, error }) => {
   const required = [
     'APPWRITE_FUNCTION_PROJECT_ID',
     'APPWRITE_DATABASE_ID',
-    'APPWRITE_VIDEOS_COLLECTION_ID',
-    'APPWRITE_SOURCES_COLLECTION_ID',
     'YOUTUBE_API_KEY',
   ];
   const missing = required.filter((name) => !process.env[name]);
+  if (!process.env.APPWRITE_VIDEOS_TABLE_ID && !process.env.APPWRITE_VIDEOS_COLLECTION_ID) {
+    missing.push('APPWRITE_VIDEOS_TABLE_ID');
+  }
+  if (!process.env.APPWRITE_SOURCES_TABLE_ID && !process.env.APPWRITE_SOURCES_COLLECTION_ID) {
+    missing.push('APPWRITE_SOURCES_TABLE_ID');
+  }
   const appwriteKey = process.env.APPWRITE_API_KEY || process.env.APPWRITE_FUNCTION_API_KEY;
   if (!appwriteKey) missing.push('APPWRITE_API_KEY');
   if (missing.length) return res.json({ success: false, error: `Missing: ${missing.join(', ')}` }, 500);
 
   const databaseId = process.env.APPWRITE_DATABASE_ID;
-  const videosCollectionId = process.env.APPWRITE_VIDEOS_COLLECTION_ID;
-  const sourcesCollectionId = process.env.APPWRITE_SOURCES_COLLECTION_ID;
+  const videosTableId =
+    process.env.APPWRITE_VIDEOS_TABLE_ID || process.env.APPWRITE_VIDEOS_COLLECTION_ID;
+  const sourcesTableId =
+    process.env.APPWRITE_SOURCES_TABLE_ID || process.env.APPWRITE_SOURCES_COLLECTION_ID;
   const client = new Client()
     .setEndpoint(process.env.APPWRITE_ENDPOINT || 'https://cloud.appwrite.io/v1')
     .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
     .setKey(appwriteKey);
-  const databases = new Databases(client);
-  const sources = await listAllSources(databases, databaseId, sourcesCollectionId);
+  const tablesDB = new TablesDB(client);
+  const sources = await listAllSources(tablesDB, databaseId, sourcesTableId);
   const summary = { sourcesProcessed: 0, totalAdded: 0, totalUpdated: 0, totalUnchanged: 0, totalFiltered: 0, totalErrors: 0 };
   const sourceResults = [];
 
@@ -159,12 +170,22 @@ export default async ({ res, log, error }) => {
           lastSyncedAt: new Date().toISOString(),
         };
         try {
-          const existing = await findExisting(databases, databaseId, videosCollectionId, video.youtubeId);
+          const existing = await findExisting(tablesDB, databaseId, videosTableId, video.youtubeId);
           if (existing) {
-            await databases.updateDocument(databaseId, videosCollectionId, existing.$id, data);
+            await tablesDB.updateRow({
+              databaseId,
+              tableId: videosTableId,
+              rowId: existing.$id,
+              data,
+            });
             result.updated++;
           } else {
-            await databases.createDocument(databaseId, videosCollectionId, ID.unique(), data);
+            await tablesDB.createRow({
+              databaseId,
+              tableId: videosTableId,
+              rowId: ID.unique(),
+              data,
+            });
             result.added++;
           }
         } catch (cause) {

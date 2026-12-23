@@ -1,0 +1,71 @@
+{
+  "metadata": {
+    "exportedAt": "2026-12-23T11:19:55.232Z",
+    "totalItems": 3,
+    "version": "1.0",
+    "source": "Appwrite TablesDB",
+    "note": "Static fallback catalog; data may be outdated."
+  },
+  "data": [
+    {
+      "sourceId": "UCbtWwdqkrLjEe5Z-htQv0UQ",
+      "type": "channel",
+      "name": "Abdul Habib Attari",
+      "channelId": "UCbtWwdqkrLjEe5Z-htQv0UQ",
+      "playlistId": null,
+      "enabled": true,
+      "titleFilter": null,
+      "minDuration": 90,
+      "maxDuration": null,
+      "includeShorts": true,
+      "lastSyncedAt": null,
+      "$id": "6b2ba6e5643281dc9b9f",
+      "$sequence": "2",
+      "$createdAt": "2026-12-23T10:48:05.413+00:00",
+      "$updatedAt": "2026-12-23T10:48:05.413+00:00",
+      "$permissions": [],
+      "$databaseId": "production",
+      "$tableId": "sources"
+    },
+    {
+      "sourceId": "UCIQQovwY3Gws0ZFc1jzINqQ",
+      "type": "channel",
+      "name": "Maulana Ilyas Qadri",
+      "channelId": "UCIQQovwY3Gws0ZFc1jzINqQ",
+      "playlistId": null,
+      "enabled": true,
+      "titleFilter": null,
+      "minDuration": 90,
+      "maxDuration": null,
+      "includeShorts": true,
+      "lastSyncedAt": null,
+      "$id": "6b2bad8412f5811297bf",
+      "$sequence": "3",
+      "$createdAt": "2026-12-23T11:16:20.081+00:00",
+      "$updatedAt": "2026-12-23T11:16:20.081+00:00",
+      "$permissions": [],
+      "$databaseId": "production",
+      "$tableId": "sources"
+    },
+    {
+      "sourceId": "UCmM7Crlz08NFEtH46CeZvAw",
+      "type": "channel",
+      "name": "Al Quran Al Furqan",
+      "channelId": "UCmM7Crlz08NFEtH46CeZvAw",
+      "playlistId": null,
+      "enabled": true,
+      "titleFilter": null,
+      "minDuration": null,
+      "maxDuration": null,
+      "includeShorts": true,
+      "lastSyncedAt": null,
+      "$id": "6b2bae4ad5ecdf6f5c27",
+      "$sequence": "4",
+      "$createdAt": "2026-12-23T11:19:38.878+00:00",
+      "$updatedAt": "2026-12-23T11:19:38.878+00:00",
+      "$permissions": [],
+      "$databaseId": "production",
+      "$tableId": "sources"
+    }
+  ]
+}

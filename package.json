@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@expo/ui": "~57.0.26",
+    "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~57.0.34",
     "expo-constants": "~57.0.25",
@@ -44,7 +45,9 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "add:channel": "node ./scripts/add-channel.mjs",
     "ingest": "node ./scripts/ingest-youtube.mjs",
+    "export:static": "node ./scripts/export-static-catalog.mjs",
     "provision:appwrite": "node ./scripts/provision-appwrite.mjs",
     "deploy:appwrite": "appwrite push functions"
   },

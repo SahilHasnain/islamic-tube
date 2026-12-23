@@ -1,31 +1,58 @@
 import type { AppwriteListResponse, Video, VideoSource } from '@/types/video';
 import { demoSources, demoVideos } from '@/services/demo-data';
+import { publicConfig } from '@/config/public';
+import {
+  hasStaticFallback,
+  loadStaticSources,
+  loadStaticVideos,
+  paginate,
+} from '@/services/static-fallback';
 
-const endpoint = process.env.EXPO_PUBLIC_APPWRITE_ENDPOINT || '';
-const projectId = process.env.EXPO_PUBLIC_APPWRITE_PROJECT_ID || '';
-const databaseId = process.env.EXPO_PUBLIC_APPWRITE_DATABASE_ID || '';
-const videosCollectionId =
-  process.env.EXPO_PUBLIC_APPWRITE_VIDEOS_COLLECTION_ID || 'videos';
-const sourcesCollectionId =
-  process.env.EXPO_PUBLIC_APPWRITE_SOURCES_COLLECTION_ID || 'sources';
+const endpoint = publicConfig.appwriteEndpoint;
+const projectId = publicConfig.appwriteProjectId;
+const databaseId = publicConfig.appwriteDatabaseId;
+const videosTableId = publicConfig.appwriteVideosTableId;
+const sourcesTableId = publicConfig.appwriteSourcesTableId;
 
 export const isDemoMode =
-  process.env.EXPO_PUBLIC_DEMO_MODE === 'true' ||
-  !endpoint ||
-  !projectId ||
-  !databaseId;
+  publicConfig.demoMode ||
+  ((!endpoint || !projectId || !databaseId) && !hasStaticFallback);
+
+let fallbackActive = false;
+const fallbackListeners = new Set<(active: boolean) => void>();
+
+export function isStaticFallbackActive() {
+  return fallbackActive;
+}
+
+export function subscribeToFallback(listener: (active: boolean) => void) {
+  fallbackListeners.add(listener);
+  return () => fallbackListeners.delete(listener);
+}
+
+function setFallbackActive(active: boolean) {
+  if (fallbackActive === active) return;
+  fallbackActive = active;
+  fallbackListeners.forEach((listener) => listener(active));
+}
 
 function assertConfigured() {
   if (!endpoint || !projectId || !databaseId) {
-    throw new Error(
-      'Appwrite is not configured. Set EXPO_PUBLIC_APPWRITE_ENDPOINT, EXPO_PUBLIC_APPWRITE_PROJECT_ID, and EXPO_PUBLIC_APPWRITE_DATABASE_ID.',
-    );
+    throw new Error('Appwrite public configuration is incomplete.');
   }
 }
 
-function buildUrl(collectionId: string, queries: string[]) {
+function buildQuery(method: string, values?: unknown[], attribute?: string) {
+  return JSON.stringify({
+    method,
+    ...(attribute ? { attribute } : {}),
+    ...(values ? { values } : {}),
+  });
+}
+
+function buildRowsUrl(tableId: string, queries: string[]) {
   const url = new URL(
-    `${endpoint.replace(/\/$/, '')}/databases/${encodeURIComponent(databaseId)}/collections/${encodeURIComponent(collectionId)}/documents`,
+    `${endpoint.replace(/\/$/, '')}/tablesdb/${encodeURIComponent(databaseId)}/tables/${encodeURIComponent(tableId)}/rows`,
   );
   queries.forEach((query) => url.searchParams.append('queries[]', query));
   return url.toString();
@@ -33,17 +60,44 @@ function buildUrl(collectionId: string, queries: string[]) {
 
 async function request<T>(url: string): Promise<T> {
   assertConfigured();
-  const response = await fetch(url, {
-    headers: {
-      'X-Appwrite-Project': projectId,
-      'Content-Type': 'application/json',
-    },
-  });
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(`Appwrite request failed (${response.status}): ${message}`);
+  try {
+    const response = await fetch(url, {
+      headers: {
+        'X-Appwrite-Project': projectId,
+        'Content-Type': 'application/json',
+      },
+    });
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(`Appwrite request failed (${response.status}): ${message}`);
+    }
+    return response.json() as Promise<T>;
+  } catch (cause) {
+    console.error('[Appwrite] Request failed:', {
+      url,
+      endpoint,
+      projectId,
+      error: cause instanceof Error ? cause.message : cause,
+    });
+    throw cause;
   }
-  return response.json() as Promise<T>;
+}
+
+async function staticVideos(
+  limit: number,
+  offset: number,
+  sourceId?: string,
+): Promise<AppwriteListResponse<Video>> {
+  const result = await loadStaticVideos();
+  const rows = result.data
+    .filter((video) => !sourceId || video.sourceId === sourceId)
+    .sort((a, b) => b.uploadDate.localeCompare(a.uploadDate));
+  return paginate(rows, limit, offset);
+}
+
+async function staticSources(): Promise<VideoSource[]> {
+  const result = await loadStaticSources();
+  return result.data.filter((source) => source.enabled !== false);
 }
 
 export async function listVideos(
@@ -57,18 +111,33 @@ export async function listVideos(
       : demoVideos;
     return {
       total: filtered.length,
-      documents: filtered.slice(offset, offset + limit),
+      rows: filtered.slice(offset, offset + limit),
     };
   }
   const queries = [
-    `limit(${Math.min(Math.max(limit, 1), 100)})`,
-    `offset(${Math.max(offset, 0)})`,
-    'orderDesc(uploadDate)',
+    buildQuery('limit', [Math.min(Math.max(limit, 1), 100)]),
+    buildQuery('offset', [Math.max(offset, 0)]),
+    buildQuery('orderDesc', undefined, 'uploadDate'),
   ];
-  if (sourceId) queries.push(`equal("sourceId",["${sourceId}"])`);
-  return request<AppwriteListResponse<Video>>(
-    buildUrl(videosCollectionId, queries),
-  );
+  if (sourceId) queries.push(buildQuery('equal', [sourceId], 'sourceId'));
+  try {
+    const result = await request<AppwriteListResponse<Video>>(
+      buildRowsUrl(videosTableId, queries),
+    );
+    setFallbackActive(false);
+    return result;
+  } catch (cause) {
+    console.error('[Appwrite] Falling back to static videos:', cause);
+    if (!hasStaticFallback) throw cause;
+    try {
+      const result = await staticVideos(limit, offset, sourceId);
+      setFallbackActive(true);
+      return result;
+    } catch (fallbackCause) {
+      console.error('[Static fallback] Videos failed:', fallbackCause);
+      throw fallbackCause;
+    }
+  }
 }
 
 export async function searchVideos(
@@ -76,25 +145,48 @@ export async function searchVideos(
   limit = 50,
 ): Promise<AppwriteListResponse<Video>> {
   const cleanQuery = query.trim();
-  if (!cleanQuery) return { total: 0, documents: [] };
+  if (!cleanQuery) return { total: 0, rows: [] };
   if (isDemoMode) {
     const normalized = cleanQuery.toLowerCase();
-    const documents = demoVideos.filter(
+    const rows = demoVideos.filter(
       (video) =>
         video.title.toLowerCase().includes(normalized) ||
         video.channelName.toLowerCase().includes(normalized) ||
         video.category?.toLowerCase().includes(normalized),
     );
-    return { total: documents.length, documents: documents.slice(0, limit) };
+    return { total: rows.length, rows: rows.slice(0, limit) };
   }
   const queries = [
-    `limit(${Math.min(Math.max(limit, 1), 100)})`,
-    'orderDesc(uploadDate)',
-    `search("title","${cleanQuery.replace(/"/g, '\\"')}")`,
+    buildQuery('limit', [Math.min(Math.max(limit, 1), 100)]),
+    buildQuery('orderDesc', undefined, 'uploadDate'),
+    buildQuery('search', [cleanQuery], 'title'),
   ];
-  return request<AppwriteListResponse<Video>>(
-    buildUrl(videosCollectionId, queries),
-  );
+  try {
+    const result = await request<AppwriteListResponse<Video>>(
+      buildRowsUrl(videosTableId, queries),
+    );
+    setFallbackActive(false);
+    return result;
+  } catch (cause) {
+    console.error('[Appwrite] Falling back to static search:', cause);
+    if (!hasStaticFallback) throw cause;
+    try {
+      const catalog = (await loadStaticVideos()).data;
+      const normalized = cleanQuery.toLowerCase();
+      const rows = catalog.filter(
+        (video) =>
+          video.title.toLowerCase().includes(normalized) ||
+          video.channelName.toLowerCase().includes(normalized) ||
+          video.description?.toLowerCase().includes(normalized) ||
+          video.category?.toLowerCase().includes(normalized),
+      );
+      setFallbackActive(true);
+      return paginate(rows, limit, 0);
+    } catch (fallbackCause) {
+      console.error('[Static fallback] Search failed:', fallbackCause);
+      throw fallbackCause;
+    }
+  }
 }
 
 export async function getVideo(videoId: string): Promise<Video> {
@@ -103,9 +195,27 @@ export async function getVideo(videoId: string): Promise<Video> {
     if (!video) throw new Error('Demo video not found.');
     return video;
   }
-  return request<Video>(
-    `${endpoint.replace(/\/$/, '')}/databases/${encodeURIComponent(databaseId)}/collections/${encodeURIComponent(videosCollectionId)}/documents/${encodeURIComponent(videoId)}`,
-  );
+  try {
+    const result = await request<Video>(
+      `${endpoint.replace(/\/$/, '')}/tablesdb/${encodeURIComponent(databaseId)}/tables/${encodeURIComponent(videosTableId)}/rows/${encodeURIComponent(videoId)}`,
+    );
+    setFallbackActive(false);
+    return result;
+  } catch (cause) {
+    console.error('[Appwrite] Falling back to static video:', { videoId, cause });
+    if (!hasStaticFallback) throw cause;
+    try {
+      const video = (await loadStaticVideos()).data.find(
+        (item) => item.$id === videoId || item.youtubeId === videoId,
+      );
+      if (!video) throw cause;
+      setFallbackActive(true);
+      return video;
+    } catch (fallbackCause) {
+      console.error('[Static fallback] Video failed:', fallbackCause);
+      throw fallbackCause;
+    }
+  }
 }
 
 export async function listRelatedVideos(
@@ -118,15 +228,32 @@ export async function listRelatedVideos(
       .slice(0, 10);
   }
   const result = await listVideos(10, 0, sourceId);
-  return result.documents.filter((video) => video.$id !== excludeId);
+  return result.rows.filter((video) => video.$id !== excludeId);
 }
 
 export async function listSources(): Promise<VideoSource[]> {
   if (isDemoMode) return demoSources;
-  const result = await request<AppwriteListResponse<VideoSource>>(
-    buildUrl(sourcesCollectionId, ['limit(100)', 'orderAsc(name)']),
-  );
-  return result.documents.filter((source) => source.enabled !== false);
+  try {
+    const result = await request<AppwriteListResponse<VideoSource>>(
+      buildRowsUrl(sourcesTableId, [
+        buildQuery('limit', [100]),
+        buildQuery('orderAsc', undefined, 'name'),
+      ]),
+    );
+    setFallbackActive(false);
+    return result.rows.filter((source) => source.enabled !== false);
+  } catch (cause) {
+    console.error('[Appwrite] Falling back to static sources:', cause);
+    if (!hasStaticFallback) throw cause;
+    try {
+      const result = await staticSources();
+      setFallbackActive(true);
+      return result;
+    } catch (fallbackCause) {
+      console.error('[Static fallback] Sources failed:', fallbackCause);
+      throw fallbackCause;
+    }
+  }
 }
 
 export function getEmbedUrl(video: Video): string {
