@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { VideoCard } from '@/components/video-card';
@@ -18,6 +18,7 @@ export default function VideoScreen() {
   const [video, setVideo] = useState<Video | null>(null);
   const [related, setRelated] = useState<Video[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
 
   useEffect(() => {
     if (!videoId) return;
@@ -39,29 +40,74 @@ export default function VideoScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: theme.background }]}>
-      <ScrollView>
-        <View style={styles.toolbar}>
-          <Pressable onPress={() => router.back()} hitSlop={12}><Text style={[styles.back, { color: theme.text }]}>‹</Text></Pressable>
-          <Text numberOfLines={1} style={[styles.toolbarTitle, { color: theme.text }]}>{video.title}</Text>
-          <Pressable onPress={() => Share.share({ title: video.title, message: video.videoUrl })} hitSlop={12}>
-            <Text style={[styles.share, { color: theme.text }]}>↗</Text>
+      <View style={styles.fixedVideo}>
+        <YouTubePlayer videoId={video.youtubeId} onStarted={started} />
+        <View pointerEvents="box-none" style={styles.overlayToolbar}>
+          <Pressable
+            accessibilityLabel="Go back"
+            onPress={() => router.back()}
+            hitSlop={12}
+            style={styles.overlayButton}>
+            <Text style={styles.back}>‹</Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Share video"
+            onPress={() => Share.share({ title: video.title, message: video.videoUrl })}
+            hitSlop={12}
+            style={styles.overlayButton}>
+            <Text style={styles.share}>↗</Text>
           </Pressable>
         </View>
-        <YouTubePlayer videoId={video.youtubeId} onStarted={started} />
-        <View style={styles.info}>
-          <Text style={[styles.title, { color: theme.text }]}>{video.title}</Text>
-          <Text style={[styles.meta, { color: theme.textSecondary }]}>
-            {video.channelName} · {formatViews(video.views)} views · {formatRelativeDate(video.uploadDate)}
-          </Text>
-          {video.description ? <Text style={[styles.description, { color: theme.textSecondary }]}>{video.description}</Text> : null}
-        </View>
-        {related.length > 0 && (
-          <View style={styles.related}>
-            <Text style={[styles.relatedTitle, { color: theme.text }]}>Related videos</Text>
-            {related.map((item) => <VideoCard key={item.$id} video={item} onPress={() => router.push(`/video/${item.$id}`)} />)}
-          </View>
+      </View>
+      <FlatList
+        style={styles.relatedList}
+        data={related}
+        keyExtractor={(item) => item.$id}
+        renderItem={({ item }) => (
+          <VideoCard video={item} onPress={() => router.push(`/video/${item.$id}`)} />
         )}
-      </ScrollView>
+        ListHeaderComponent={
+          <View>
+            <View style={styles.info}>
+              <Text style={[styles.title, { color: theme.text }]}>{video.title}</Text>
+              <Text style={[styles.meta, { color: theme.textSecondary }]}>
+                {video.channelName} · {formatViews(video.views)} views · {formatRelativeDate(video.uploadDate)}
+              </Text>
+              {video.description ? (
+                <View
+                  style={[
+                    styles.descriptionBox,
+                    { borderColor: theme.border, backgroundColor: theme.backgroundElement },
+                  ]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      descriptionExpanded ? 'Collapse description' : 'Expand description'
+                    }
+                    onPress={() => setDescriptionExpanded((current) => !current)}
+                    style={styles.descriptionHeader}>
+                    <Text style={[styles.descriptionLabel, { color: theme.text }]}>
+                      Description
+                    </Text>
+                    <Text style={[styles.descriptionToggle, { color: theme.accent }]}>
+                      {descriptionExpanded ? 'Show less' : 'Show more'}
+                    </Text>
+                  </Pressable>
+                  {descriptionExpanded ? (
+                    <Text style={[styles.description, { color: theme.textSecondary }]}>
+                      {video.description}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+            {related.length > 0 ? (
+              <Text style={[styles.relatedTitle, { color: theme.text }]}>Related videos</Text>
+            ) : null}
+          </View>
+        }
+        contentContainerStyle={styles.related}
+      />
     </SafeAreaView>
   );
 }
@@ -69,14 +115,34 @@ export default function VideoScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  toolbar: { height: 54, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16 },
-  back: { fontSize: 38, fontWeight: '300', lineHeight: 38 },
-  toolbarTitle: { flex: 1, fontWeight: '700' },
-  share: { fontSize: 25 },
+  fixedVideo: { flexShrink: 0 },
+  relatedList: { flex: 1 },
+  overlayToolbar: {
+    position: 'absolute',
+    top: 8,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  overlayButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  back: { color: '#fff', fontSize: 34, fontWeight: '300', lineHeight: 34 },
+  share: { color: '#fff', fontSize: 23 },
   info: { padding: 16 },
   title: { fontSize: 18, lineHeight: 24, fontWeight: '800' },
   meta: { fontSize: 13, marginTop: 8 },
-  description: { fontSize: 14, lineHeight: 21, marginTop: 14 },
-  related: { paddingTop: 4 },
+  descriptionBox: { borderWidth: 1, borderRadius: 12, marginTop: 14, padding: 12 },
+  descriptionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  descriptionLabel: { fontSize: 14, fontWeight: '700' },
+  descriptionToggle: { fontSize: 13, fontWeight: '700' },
+  description: { fontSize: 14, lineHeight: 21, marginTop: 10 },
+  related: { paddingTop: 4, paddingBottom: 24 },
   relatedTitle: { fontSize: 18, fontWeight: '800', paddingHorizontal: 16, marginBottom: 12 },
 });

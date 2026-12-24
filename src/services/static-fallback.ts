@@ -16,6 +16,7 @@ export interface StaticExport<T> {
 
 const VIDEO_CACHE_KEY = '@islamic_tube_static_videos';
 const SOURCE_CACHE_KEY = '@islamic_tube_static_sources';
+const STATIC_REQUEST_TIMEOUT_MS = 10000;
 
 export const staticVideosUrl = publicConfig.staticVideosUrl;
 export const staticSourcesUrl = publicConfig.staticSourcesUrl;
@@ -28,7 +29,14 @@ function unwrap<T>(value: StaticExport<T> | T[]): StaticExport<T> {
 }
 
 async function fetchJson<T>(url: string): Promise<StaticExport<T>> {
-  const response = await fetch(url);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), STATIC_REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
   if (!response.ok) {
     throw new Error(`Static catalog request failed (${response.status}).`);
   }

@@ -13,6 +13,7 @@ const projectId = publicConfig.appwriteProjectId;
 const databaseId = publicConfig.appwriteDatabaseId;
 const videosTableId = publicConfig.appwriteVideosTableId;
 const sourcesTableId = publicConfig.appwriteSourcesTableId;
+const APPWRITE_REQUEST_TIMEOUT_MS = 5000;
 
 export const isDemoMode =
   publicConfig.demoMode ||
@@ -60,8 +61,11 @@ function buildRowsUrl(tableId: string, queries: string[]) {
 
 async function request<T>(url: string): Promise<T> {
   assertConfigured();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), APPWRITE_REQUEST_TIMEOUT_MS);
   try {
     const response = await fetch(url, {
+      signal: controller.signal,
       headers: {
         'X-Appwrite-Project': projectId,
         'Content-Type': 'application/json',
@@ -73,13 +77,19 @@ async function request<T>(url: string): Promise<T> {
     }
     return response.json() as Promise<T>;
   } catch (cause) {
+    const error =
+      cause instanceof Error && cause.name === 'AbortError'
+        ? new Error(`Appwrite request timed out after ${APPWRITE_REQUEST_TIMEOUT_MS}ms.`)
+        : cause;
     console.error('[Appwrite] Request failed:', {
       url,
       endpoint,
       projectId,
-      error: cause instanceof Error ? cause.message : cause,
+      error: error instanceof Error ? error.message : error,
     });
-    throw cause;
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
