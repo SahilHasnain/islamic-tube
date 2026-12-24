@@ -1,16 +1,20 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useTheme } from '@/hooks/use-theme';
 import { isDemoMode } from '@/services/appwrite';
 import { useLayoutMode } from '@/contexts/layout-mode-context';
 import { useThemePreference } from '@/contexts/theme-context';
+import { useScrollChrome } from '@/contexts/scroll-chrome-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface AppHeaderProps {
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   onSubmit?: () => void;
   showSearch?: boolean;
+  onOpenFilters?: () => void;
 }
 
 export function AppHeader({
@@ -18,14 +22,24 @@ export function AppHeader({
   onSearchChange,
   onSubmit,
   showSearch = false,
+  onOpenFilters,
 }: AppHeaderProps) {
   const theme = useTheme();
-  const router = useRouter();
   const { layoutMode, toggleLayoutMode } = useLayoutMode();
   const { themeMode, toggleTheme } = useThemePreference();
+  const insets = useSafeAreaInsets();
+  const { headerTranslateY } = useScrollChrome();
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: headerTranslateY.value }],
+  }));
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
+    <Animated.View
+      style={[
+        styles.container,
+        { backgroundColor: theme.background, paddingTop: insets.top + 12 },
+        animatedStyle,
+      ]}>
       <View style={styles.topRow}>
         <View style={styles.brandRow}>
           <View style={[styles.logo, { backgroundColor: theme.accent }]}>
@@ -55,10 +69,19 @@ export function AppHeader({
           </Text>
         </Pressable>
         <Pressable
-          accessibilityLabel="Open search"
-          onPress={() => router.push('/search')}
-          style={styles.headerButton}>
-          <Text style={[styles.searchIcon, { color: theme.text }]}>⌕</Text>
+          accessibilityLabel="Open more filters"
+          accessibilityState={{ disabled: !onOpenFilters }}
+          disabled={!onOpenFilters}
+          onPress={onOpenFilters}
+          style={({ pressed }) => [
+            styles.headerButton,
+            pressed && onOpenFilters && styles.headerButtonPressed,
+          ]}>
+          <Ionicons
+            name="options-outline"
+            size={22}
+            color={onOpenFilters ? theme.text : theme.textTertiary}
+          />
         </Pressable>
       </View>
       {showSearch && (
@@ -80,12 +103,22 @@ export function AppHeader({
           ]}
         />
       )}
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10 },
+  container: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 50,
+    elevation: 5,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logo: {
@@ -97,10 +130,9 @@ const styles = StyleSheet.create({
   },
   logoText: { color: '#fff', fontSize: 13 },
   brand: { fontSize: 20, fontWeight: '800' },
-  searchButton: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
   headerButton: { minWidth: 38, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  headerButtonPressed: { opacity: 0.6 },
   headerButtonText: { fontSize: 19 },
-  searchIcon: { fontSize: 30, fontWeight: '300' },
   demoBadge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3 },
   demoText: { fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
   input: {

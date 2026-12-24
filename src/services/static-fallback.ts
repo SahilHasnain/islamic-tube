@@ -28,6 +28,9 @@ function unwrap<T>(value: StaticExport<T> | T[]): StaticExport<T> {
   return Array.isArray(value) ? { data: value } : value;
 }
 
+const memoryCache = new Map<string, StaticExport<unknown>>();
+const inFlight = new Map<string, Promise<StaticExport<unknown>>>();
+
 async function fetchJson<T>(url: string): Promise<StaticExport<T>> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), STATIC_REQUEST_TIMEOUT_MS);
@@ -50,25 +53,41 @@ async function readCached<T>(key: string): Promise<StaticExport<T>> {
 }
 
 async function load<T>(url: string, key: string): Promise<StaticExport<T>> {
-  try {
-    const result = await fetchJson<T>(url);
-    void AsyncStorage.setItem(key, JSON.stringify(result)).catch(() => undefined);
-    return result;
-  } catch (networkError) {
-    console.error('[Static fallback] CDN request failed, trying cache:', {
-      url,
-      error: networkError instanceof Error ? networkError.message : networkError,
-    });
+  const cached = memoryCache.get(key);
+  if (cached) return cached as StaticExport<T>;
+
+  const pending = inFlight.get(key);
+  if (pending) return pending as Promise<StaticExport<T>>;
+
+  const request = (async () => {
     try {
-      return await readCached<T>(key);
-    } catch {
-      console.error('[Static fallback] No cached catalog available:', {
-        key,
-        error: networkError,
+      const result = await fetchJson<T>(url);
+      memoryCache.set(key, result);
+      void AsyncStorage.setItem(key, JSON.stringify(result)).catch(() => undefined);
+      return result;
+    } catch (networkError) {
+      console.error('[Static fallback] CDN request failed, trying cache:', {
+        url,
+        error: networkError instanceof Error ? networkError.message : networkError,
       });
-      throw networkError;
+      try {
+        const result = await readCached<T>(key);
+        memoryCache.set(key, result);
+        return result;
+      } catch {
+        console.error('[Static fallback] No cached catalog available:', {
+          key,
+          error: networkError,
+        });
+        throw networkError;
+      }
     }
-  }
+  })().finally(() => {
+    inFlight.delete(key);
+  });
+
+  inFlight.set(key, request);
+  return request;
 }
 
 export async function loadStaticVideos(): Promise<StaticExport<Video>> {

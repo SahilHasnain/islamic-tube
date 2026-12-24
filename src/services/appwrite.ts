@@ -1,5 +1,6 @@
 import type { AppwriteListResponse, Video, VideoSource } from '@/types/video';
 import { demoSources, demoVideos } from '@/services/demo-data';
+import { cachedDocument } from '@/services/document-cache';
 import { publicConfig } from '@/config/public';
 import {
   hasStaticFallback,
@@ -14,28 +15,11 @@ const databaseId = publicConfig.appwriteDatabaseId;
 const videosTableId = publicConfig.appwriteVideosTableId;
 const sourcesTableId = publicConfig.appwriteSourcesTableId;
 const APPWRITE_REQUEST_TIMEOUT_MS = 5000;
+export type FeedSort = 'forYou' | 'latest' | 'popular' | 'oldest';
 
 export const isDemoMode =
   publicConfig.demoMode ||
   ((!endpoint || !projectId || !databaseId) && !hasStaticFallback);
-
-let fallbackActive = false;
-const fallbackListeners = new Set<(active: boolean) => void>();
-
-export function isStaticFallbackActive() {
-  return fallbackActive;
-}
-
-export function subscribeToFallback(listener: (active: boolean) => void) {
-  fallbackListeners.add(listener);
-  return () => fallbackListeners.delete(listener);
-}
-
-function setFallbackActive(active: boolean) {
-  if (fallbackActive === active) return;
-  fallbackActive = active;
-  fallbackListeners.forEach((listener) => listener(active));
-}
 
 function assertConfigured() {
   if (!endpoint || !projectId || !databaseId) {
@@ -97,11 +81,16 @@ async function staticVideos(
   limit: number,
   offset: number,
   sourceId?: string,
+  sort: FeedSort = 'latest',
 ): Promise<AppwriteListResponse<Video>> {
   const result = await loadStaticVideos();
   const rows = result.data
     .filter((video) => !sourceId || video.sourceId === sourceId)
-    .sort((a, b) => b.uploadDate.localeCompare(a.uploadDate));
+    .sort((a, b) => {
+      if (sort === 'popular') return b.views - a.views;
+      if (sort === 'oldest') return a.uploadDate.localeCompare(b.uploadDate);
+      return b.uploadDate.localeCompare(a.uploadDate);
+    });
   return paginate(rows, limit, offset);
 }
 
@@ -110,38 +99,60 @@ async function staticSources(): Promise<VideoSource[]> {
   return result.data.filter((source) => source.enabled !== false);
 }
 
-export async function listVideos(
+export function listVideos(
   limit = 20,
   offset = 0,
   sourceId?: string,
+  sort: FeedSort = 'latest',
+  force = false,
+): Promise<AppwriteListResponse<Video>> {
+  return cachedDocument(
+    `videos:${limit}:${offset}:${sourceId ?? 'all'}:${sort}`,
+    async () => fetchVideos(limit, offset, sourceId, sort),
+    { force },
+  );
+}
+
+async function fetchVideos(
+  limit: number,
+  offset: number,
+  sourceId?: string,
+  sort: FeedSort = 'latest',
 ): Promise<AppwriteListResponse<Video>> {
   if (isDemoMode) {
     const filtered = sourceId
       ? demoVideos.filter((video) => video.sourceId === sourceId)
       : demoVideos;
+    const sorted = [...filtered].sort((a, b) => {
+      if (sort === 'popular') return b.views - a.views;
+      if (sort === 'oldest') return a.uploadDate.localeCompare(b.uploadDate);
+      return b.uploadDate.localeCompare(a.uploadDate);
+    });
     return {
-      total: filtered.length,
-      rows: filtered.slice(offset, offset + limit),
+      total: sorted.length,
+      rows: sorted.slice(offset, offset + limit),
     };
   }
   const queries = [
     buildQuery('limit', [Math.min(Math.max(limit, 1), 100)]),
     buildQuery('offset', [Math.max(offset, 0)]),
-    buildQuery('orderDesc', undefined, 'uploadDate'),
+    buildQuery(
+      sort === 'oldest' ? 'orderAsc' : 'orderDesc',
+      undefined,
+      sort === 'popular' ? 'views' : 'uploadDate',
+    ),
   ];
   if (sourceId) queries.push(buildQuery('equal', [sourceId], 'sourceId'));
   try {
     const result = await request<AppwriteListResponse<Video>>(
       buildRowsUrl(videosTableId, queries),
     );
-    setFallbackActive(false);
     return result;
   } catch (cause) {
     console.error('[Appwrite] Falling back to static videos:', cause);
     if (!hasStaticFallback) throw cause;
     try {
-      const result = await staticVideos(limit, offset, sourceId);
-      setFallbackActive(true);
+      const result = await staticVideos(limit, offset, sourceId, sort);
       return result;
     } catch (fallbackCause) {
       console.error('[Static fallback] Videos failed:', fallbackCause);
@@ -150,12 +161,24 @@ export async function listVideos(
   }
 }
 
-export async function searchVideos(
+export function searchVideos(
   query: string,
   limit = 50,
+  force = false,
 ): Promise<AppwriteListResponse<Video>> {
   const cleanQuery = query.trim();
-  if (!cleanQuery) return { total: 0, rows: [] };
+  if (!cleanQuery) return Promise.resolve({ total: 0, rows: [] });
+  return cachedDocument(
+    `search:${cleanQuery.toLowerCase()}:${limit}`,
+    () => fetchSearchResults(cleanQuery, limit),
+    { force },
+  );
+}
+
+async function fetchSearchResults(
+  cleanQuery: string,
+  limit: number,
+): Promise<AppwriteListResponse<Video>> {
   if (isDemoMode) {
     const normalized = cleanQuery.toLowerCase();
     const rows = demoVideos.filter(
@@ -175,7 +198,6 @@ export async function searchVideos(
     const result = await request<AppwriteListResponse<Video>>(
       buildRowsUrl(videosTableId, queries),
     );
-    setFallbackActive(false);
     return result;
   } catch (cause) {
     console.error('[Appwrite] Falling back to static search:', cause);
@@ -183,14 +205,14 @@ export async function searchVideos(
     try {
       const catalog = (await loadStaticVideos()).data;
       const normalized = cleanQuery.toLowerCase();
-      const rows = catalog.filter(
+      const rows = catalog
+        .filter(
         (video) =>
           video.title.toLowerCase().includes(normalized) ||
           video.channelName.toLowerCase().includes(normalized) ||
           video.description?.toLowerCase().includes(normalized) ||
           video.category?.toLowerCase().includes(normalized),
-      );
-      setFallbackActive(true);
+        );
       return paginate(rows, limit, 0);
     } catch (fallbackCause) {
       console.error('[Static fallback] Search failed:', fallbackCause);
@@ -199,7 +221,11 @@ export async function searchVideos(
   }
 }
 
-export async function getVideo(videoId: string): Promise<Video> {
+export function getVideo(videoId: string, force = false): Promise<Video> {
+  return cachedDocument(`video:${videoId}`, () => fetchVideo(videoId), { force });
+}
+
+async function fetchVideo(videoId: string): Promise<Video> {
   if (isDemoMode) {
     const video = demoVideos.find((item) => item.$id === videoId);
     if (!video) throw new Error('Demo video not found.');
@@ -209,7 +235,6 @@ export async function getVideo(videoId: string): Promise<Video> {
     const result = await request<Video>(
       `${endpoint.replace(/\/$/, '')}/tablesdb/${encodeURIComponent(databaseId)}/tables/${encodeURIComponent(videosTableId)}/rows/${encodeURIComponent(videoId)}`,
     );
-    setFallbackActive(false);
     return result;
   } catch (cause) {
     console.error('[Appwrite] Falling back to static video:', { videoId, cause });
@@ -219,7 +244,6 @@ export async function getVideo(videoId: string): Promise<Video> {
         (item) => item.$id === videoId || item.youtubeId === videoId,
       );
       if (!video) throw cause;
-      setFallbackActive(true);
       return video;
     } catch (fallbackCause) {
       console.error('[Static fallback] Video failed:', fallbackCause);
@@ -241,7 +265,11 @@ export async function listRelatedVideos(
   return result.rows.filter((video) => video.$id !== excludeId);
 }
 
-export async function listSources(): Promise<VideoSource[]> {
+export function listSources(force = false): Promise<VideoSource[]> {
+  return cachedDocument('sources', fetchSources, { force });
+}
+
+async function fetchSources(): Promise<VideoSource[]> {
   if (isDemoMode) return demoSources;
   try {
     const result = await request<AppwriteListResponse<VideoSource>>(
@@ -250,14 +278,12 @@ export async function listSources(): Promise<VideoSource[]> {
         buildQuery('orderAsc', undefined, 'name'),
       ]),
     );
-    setFallbackActive(false);
     return result.rows.filter((source) => source.enabled !== false);
   } catch (cause) {
     console.error('[Appwrite] Falling back to static sources:', cause);
     if (!hasStaticFallback) throw cause;
     try {
       const result = await staticSources();
-      setFallbackActive(true);
       return result;
     } catch (fallbackCause) {
       console.error('[Static fallback] Sources failed:', fallbackCause);

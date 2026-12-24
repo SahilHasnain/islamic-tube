@@ -1,5 +1,6 @@
-import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useCallback, useMemo } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,23 +11,38 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/app-header';
-import { FallbackModeBanner } from '@/components/fallback-mode-banner';
+import { HeaderSpacer } from '@/components/header-spacer';
+import { TabBarSpacer } from '@/components/tab-bar-spacer';
 import { VideoCard } from '@/components/video-card';
 import { useTheme } from '@/hooks/use-theme';
+import { useForYou } from '@/hooks/use-for-you';
 import { useVideos } from '@/hooks/use-videos';
+import { rememberVideo } from '@/services/video-handoff';
+import type { Video } from '@/types/video';
+import { useFilterSheet } from '@/contexts/filter-sheet-context';
 import { useLayoutMode } from '@/contexts/layout-mode-context';
+import { useScrollChrome } from '@/contexts/scroll-chrome-context';
 
 export default function HomeScreen() {
   const theme = useTheme();
   const router = useRouter();
   const { layoutMode } = useLayoutMode();
   const { width } = useWindowDimensions();
-  const [sourceId, setSourceId] = useState<string | undefined>();
-  const { videos, sources, loading, loadingMore, error, hasMore, refresh, loadMore } =
-    useVideos(sourceId);
+  const { onScroll, showChrome } = useScrollChrome();
+  useFocusEffect(useCallback(() => { showChrome(); }, [showChrome]));
+  const { sort, setSort, sourceId, setSourceId, openFilters } = useFilterSheet();
+  const forYou = sort === 'forYou';
+  const regularFeed = useVideos(sourceId, !forYou, forYou ? 'latest' : sort);
+  const personalizedFeed = useForYou(forYou);
+  const videos = forYou ? personalizedFeed.videos : regularFeed.videos;
+  const loading = forYou ? personalizedFeed.loading : regularFeed.loading;
+  const error = forYou ? personalizedFeed.error : regularFeed.error;
+  const loadingMore = regularFeed.loadingMore;
+  const hasMore = forYou ? false : regularFeed.hasMore;
+  const refresh = forYou ? personalizedFeed.refresh : regularFeed.refresh;
+  const loadMore = regularFeed.loadMore;
   const columns = useMemo(() => {
     if (layoutMode === 'youtube') return 1;
     if (width >= 1200) return 4;
@@ -35,14 +51,16 @@ export default function HomeScreen() {
   }, [layoutMode, width]);
 
   const openVideo = useCallback(
-    (videoId: string) => router.push(`/video/${videoId}`),
+    (video: Video) => {
+      rememberVideo(video);
+      router.push(`/video/${video.$id}`);
+    },
     [router],
   );
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: theme.background }]}>
-      <AppHeader />
-      <FallbackModeBanner />
+    <View style={[styles.safe, { backgroundColor: theme.background }]}>
+      <AppHeader onOpenFilters={openFilters} />
       <FlatList
         data={videos}
         key={`${layoutMode}-${columns}`}
@@ -52,7 +70,7 @@ export default function HomeScreen() {
           <VideoCard
             video={item}
             variant={layoutMode}
-            onPress={() => openVideo(item.$id)}
+            onPress={() => openVideo(item)}
           />
         )}
         columnWrapperStyle={columns > 1 ? styles.columnWrapper : undefined}
@@ -61,33 +79,49 @@ export default function HomeScreen() {
           layoutMode === 'youtube' ? styles.youtubeList : styles.gridList,
         ]}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={theme.accent} />}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         onEndReached={() => hasMore && loadMore()}
         onEndReachedThreshold={0.7}
         ListHeaderComponent={
-          sources.length > 0 ? (
+          <View>
+            <HeaderSpacer />
             <FlatList
-              data={[{ $id: 'all', name: 'All', sourceId: '' }, ...sources]}
+              data={[
+                { id: 'forYou', label: 'For You', icon: 'sparkles' },
+                { id: 'latest', label: 'Latest', icon: 'time' },
+                { id: 'popular', label: 'Popular', icon: 'flame' },
+                { id: 'oldest', label: 'Oldest', icon: 'calendar' },
+              ] as const}
               horizontal
               showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.$id}
+              keyExtractor={(item) => item.id}
               contentContainerStyle={styles.chips}
               renderItem={({ item }) => {
-                const active = item.$id === 'all' ? !sourceId : sourceId === item.sourceId;
+                const active = sort === item.id;
                 return (
                   <Pressable
-                    onPress={() => setSourceId(item.$id === 'all' ? undefined : item.sourceId)}
+                    onPress={() => {
+                      setSort(item.id);
+                      if (item.id === 'forYou') setSourceId(undefined);
+                    }}
                     style={[
-                      styles.chip,
+                      styles.filterChip,
                       { backgroundColor: active ? theme.accent : theme.backgroundElement },
                     ]}>
+                    <Ionicons
+                      name={item.icon}
+                      size={16}
+                      color={active ? '#fff' : theme.textSecondary}
+                    />
                     <Text style={{ color: active ? '#fff' : theme.text, fontWeight: '600' }}>
-                      {item.name}
+                      {item.label}
                     </Text>
                   </Pressable>
                 );
               }}
             />
-          ) : null
+          </View>
         }
         ListEmptyComponent={
           <View style={styles.empty}>
@@ -107,21 +141,32 @@ export default function HomeScreen() {
           </View>
         }
         ListFooterComponent={
-          loadingMore ? <ActivityIndicator style={styles.footer} color={theme.accent} /> : null
+          <View>
+            {loadingMore ? <ActivityIndicator style={styles.footer} color={theme.accent} /> : null}
+            <TabBarSpacer />
+          </View>
         }
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  list: { paddingBottom: 24, width: '100%', alignSelf: 'center' },
+  list: { width: '100%', alignSelf: 'center' },
   youtubeList: { maxWidth: 800 },
   gridList: { maxWidth: 1200, paddingHorizontal: 12 },
   columnWrapper: { gap: 12 },
-  chips: { gap: 8, paddingHorizontal: 16, paddingBottom: 14 },
+  chips: { gap: 8, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 14 },
   chip: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 },
+  filterChip: {
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
   empty: { alignItems: 'center', justifyContent: 'center', padding: 40, minHeight: 280 },
   emptyTitle: { fontSize: 18, fontWeight: '700', textAlign: 'center' },
   emptyText: { marginTop: 8, textAlign: 'center', lineHeight: 20 },

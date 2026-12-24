@@ -1,19 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
 
-import { useTheme } from '@/hooks/use-theme';
+import { AnimatedTabBar } from '@/components/animated-tab-bar';
 
 export default function AppTabs() {
-  const theme = useTheme();
-
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: theme.accent,
-        tabBarInactiveTintColor: theme.textSecondary,
-        tabBarStyle: { backgroundColor: theme.background, borderTopColor: theme.border },
-      }}>
+      }}
+      tabBar={(props) => <AnimatedTabBar {...props} />}>
       <Tabs.Screen
         name="index"
         options={{
