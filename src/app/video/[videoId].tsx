@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { VideoCard } from '@/components/video-card';
@@ -145,20 +145,17 @@ export default function VideoScreen() {
       <View style={styles.fixedVideo}>
         <YouTubePlayer videoId={video.youtubeId} onStarted={started} />
         <View pointerEvents="box-none" style={styles.overlayToolbar}>
-          <Pressable
-            accessibilityLabel="Go back"
-            onPress={() => router.back()}
-            hitSlop={12}
-            style={styles.overlayButton}>
-            <Text style={styles.back}>‹</Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Share video"
-            onPress={() => Share.share({ title: video.title, message: video.videoUrl })}
-            hitSlop={12}
-            style={styles.overlayButton}>
-            <Text style={styles.share}>↗</Text>
-          </Pressable>
+          {Platform.OS !== 'android' ? (
+            <Pressable
+              accessibilityLabel="Go back"
+              onPress={() => router.back()}
+              hitSlop={12}
+              style={styles.overlayButton}>
+              <Text style={styles.back}>‹</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.overlayButtonPlaceholder} />
+          )}
         </View>
       </View>
       <FlatList
@@ -270,8 +267,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
+  overlayButtonPlaceholder: { width: 38, height: 38 },
   back: { color: '#fff', fontSize: 34, fontWeight: '300', lineHeight: 34 },
-  share: { color: '#fff', fontSize: 23 },
   info: { padding: 16 },
   title: { fontSize: 18, lineHeight: 24, fontWeight: '800' },
   expandButton: { alignSelf: 'flex-start', paddingVertical: 6 },
