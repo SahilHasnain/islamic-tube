@@ -11,6 +11,8 @@
       "icon": "./assets/images/icon.png"
     },
     "android": {
+      "packageId": "com.islamictube",
+      "versionCode": 1,
       "adaptiveIcon": {
         
         "foregroundImage": "./assets/images/icon.png"
