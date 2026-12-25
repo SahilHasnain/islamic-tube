@@ -1,60 +1,97 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { searchVideos } from '@/services/appwrite';
+import { loadSearchCatalog, searchCatalog } from '@/services/search-engine';
 import type { Video } from '@/types/video';
 
-export function useSearch(query: string) {
+const DEBOUNCE_MS = 150;
+
+export function useSearch(query: string, sourceId?: string) {
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const catalogRef = useRef<Video[] | null>(null);
   const cacheRef = useRef(new Map<string, Video[]>());
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    loadSearchCatalog()
+      .then((catalog) => {
+        if (active) {
+          catalogRef.current = catalog;
+          setCatalogLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) setCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const cleanQuery = query.trim();
+    requestIdRef.current += 1;
+    const requestId = requestIdRef.current;
+
     if (!cleanQuery) {
-      // This is a derived reset when the input is cleared.
+      // Derived reset when the search input is cleared.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setVideos([]);
       setLoading(false);
+      setError(null);
       return;
     }
 
-    let active = true;
-    const key = cleanQuery.toLowerCase();
-    const cached = cacheRef.current.get(key);
+    const cacheKey = `${sourceId ?? 'all'}:${cleanQuery.toLowerCase()}`;
+    const cached = cacheRef.current.get(cacheKey);
     if (cached) {
       void Promise.resolve().then(() => {
-        if (!active) return;
+        if (requestId !== requestIdRef.current) return;
         setVideos(cached);
         setLoading(false);
         setError(null);
       });
-      return () => {
-        active = false;
-      };
+      return;
     }
 
+    setLoading(true);
+    setError(null);
     const timer = setTimeout(async () => {
-      setLoading(true);
-      setError(null);
       try {
-        const result = await searchVideos(cleanQuery);
-        if (!active) return;
-        cacheRef.current.set(key, result.rows);
-        setVideos(result.rows);
+        const catalog = catalogRef.current ?? (await loadSearchCatalog());
+        catalogRef.current = catalog;
+        const results = searchCatalog(catalog, cleanQuery, { sourceId });
+        if (requestId !== requestIdRef.current) return;
+        cacheRef.current.set(cacheKey, results);
+        setVideos(results);
       } catch (cause) {
-        if (!active) return;
-        console.error('[Search] Load failed:', cause);
+        if (requestId !== requestIdRef.current) return;
+        console.error('[Search] Failed:', cause);
         setError(cause instanceof Error ? cause.message : 'Search failed.');
       } finally {
-        if (active) setLoading(false);
+        if (requestId === requestIdRef.current) setLoading(false);
       }
-    }, 350);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [query]);
+    }, DEBOUNCE_MS);
 
-  return { videos, loading, error };
+    return () => clearTimeout(timer);
+  }, [query, sourceId]);
+
+  const refresh = useCallback(async () => {
+    cacheRef.current.clear();
+    const catalog = await loadSearchCatalog(true);
+    catalogRef.current = catalog;
+    const results = searchCatalog(catalog, query.trim(), { sourceId });
+    setVideos(results);
+  }, [query, sourceId]);
+
+  return {
+    videos,
+    loading: loading || (catalogLoading && Boolean(query.trim())),
+    catalogLoading,
+    error,
+    refresh,
+  };
 }

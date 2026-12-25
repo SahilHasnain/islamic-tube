@@ -9,6 +9,7 @@ import { FilterSheetProvider } from '@/contexts/filter-sheet-context';
 import { LayoutModeProvider } from '@/contexts/layout-mode-context';
 import { AppThemeProvider, useThemePreference } from '@/contexts/theme-context';
 import { ScrollChromeProvider } from '@/contexts/scroll-chrome-context';
+import { SearchProvider } from '@/contexts/search-context';
 import { useTheme } from '@/hooks/use-theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -58,7 +59,9 @@ export default function RootLayout() {
         <LayoutModeProvider>
           <ScrollChromeProvider>
             <FilterSheetProvider>
-              <RootLayoutContent />
+              <SearchProvider>
+                <RootLayoutContent />
+              </SearchProvider>
             </FilterSheetProvider>
           </ScrollChromeProvider>
         </LayoutModeProvider>

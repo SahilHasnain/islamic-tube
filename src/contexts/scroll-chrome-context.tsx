@@ -9,8 +9,8 @@ interface ScrollChromeValue {
   headerTranslateY: SharedValue<number>;
   tabTranslateY: SharedValue<number>;
   headerHeight: number;
-  searchHeaderHeight: number;
   tabBarHeight: number;
+  setHeaderLocked: (locked: boolean) => void;
 }
 
 const ScrollChromeContext = createContext<ScrollChromeValue | undefined>(undefined);
@@ -21,8 +21,7 @@ const DURATION = 300;
 export function ScrollChromeProvider({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const headerHeight = insets.top + 66;
-  const searchHeaderHeight = headerHeight + 58;
-  const headerHideDistance = searchHeaderHeight + 6;
+  const headerHideDistance = headerHeight + 6;
   const tabBarHeight = 60 + insets.bottom;
   const tabHideDistance = tabBarHeight + 8;
 
@@ -31,6 +30,19 @@ export function ScrollChromeProvider({ children }: { children: React.ReactNode }
   const previousScrollY = useRef(0);
   const lastDirection = useRef<'up' | 'down'>('up');
   const needsSync = useRef(false);
+  const headerLocked = useRef(false);
+
+  const setHeaderLocked = useCallback(
+    (locked: boolean) => {
+      headerLocked.current = locked;
+      if (locked) {
+        headerTranslateY.set(0);
+        tabTranslateY.set(0);
+        lastDirection.current = 'up';
+      }
+    },
+    [headerTranslateY, tabTranslateY],
+  );
 
   const showChrome = useCallback(() => {
     headerTranslateY.set(
@@ -45,6 +57,10 @@ export function ScrollChromeProvider({ children }: { children: React.ReactNode }
 
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (headerLocked.current) {
+        previousScrollY.current = 0;
+        return;
+      }
       const currentY = event.nativeEvent.contentOffset.y;
 
       if (needsSync.current) {
@@ -93,8 +109,8 @@ export function ScrollChromeProvider({ children }: { children: React.ReactNode }
       headerTranslateY,
       tabTranslateY,
       headerHeight,
-      searchHeaderHeight,
       tabBarHeight,
+      setHeaderLocked,
     }),
     [
       onScroll,
@@ -102,8 +118,8 @@ export function ScrollChromeProvider({ children }: { children: React.ReactNode }
       headerTranslateY,
       tabTranslateY,
       headerHeight,
-      searchHeaderHeight,
       tabBarHeight,
+      setHeaderLocked,
     ],
   );
 

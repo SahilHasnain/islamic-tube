@@ -69,12 +69,22 @@ export async function getSearchHistory(): Promise<string[]> {
   }
 }
 
-export async function addSearchHistory(query: string) {
+export async function addSearchHistory(query: string): Promise<string[]> {
   const cleanQuery = query.trim();
-  if (!cleanQuery) return;
+  if (!cleanQuery) return getSearchHistory();
   const history = await getSearchHistory();
-  await AsyncStorage.setItem(
-    SEARCH_KEY,
-    JSON.stringify([cleanQuery, ...history.filter((item) => item !== cleanQuery)].slice(0, 10)),
-  );
+  const next = [cleanQuery, ...history.filter((item) => item.toLowerCase() !== cleanQuery.toLowerCase())].slice(0, 10);
+  await AsyncStorage.setItem(SEARCH_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function removeSearchHistory(query: string): Promise<string[]> {
+  const history = await getSearchHistory();
+  const next = history.filter((item) => item !== query);
+  await AsyncStorage.setItem(SEARCH_KEY, JSON.stringify(next));
+  return next;
+}
+
+export async function clearSearchHistory(): Promise<void> {
+  await AsyncStorage.removeItem(SEARCH_KEY);
 }
