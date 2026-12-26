@@ -94,7 +94,7 @@ export default function HistoryScreen() {
                 video={video}
                 onPress={() => {
                   rememberVideo(video);
-                  router.push(`/video/${video.$id}`);
+                  router.navigate(`/video/${video.$id}`);
                 }}
                 onRemove={async () => {
                   await removeFromHistory(video.$id);

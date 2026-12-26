@@ -122,7 +122,7 @@ export default function HomeScreen() {
   const openVideo = useCallback(
     (video: Video) => {
       rememberVideo(video);
-      router.push(`/video/${video.$id}`);
+      router.navigate(`/video/${video.$id}`);
     },
     [router],
   );

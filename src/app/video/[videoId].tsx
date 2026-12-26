@@ -167,7 +167,7 @@ export default function VideoScreen() {
             video={item}
             onPress={() => {
               rememberVideo(item);
-              router.push(`/video/${item.$id}`);
+              router.setParams({ videoId: item.$id });
             }}
           />
         )}

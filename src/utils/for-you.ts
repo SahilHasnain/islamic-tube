@@ -39,6 +39,47 @@ function recencyScore(uploadDate: string) {
   return Math.max(0, 15 - Math.min(ageDays, 15));
 }
 
+function diversify(
+  scored: { video: Video; score: number }[],
+  limit: number,
+) {
+  const remaining = [...scored];
+  const selected: Video[] = [];
+
+  while (remaining.length > 0 && selected.length < limit) {
+    const recentChannels = new Set(
+      selected.slice(-2).map((video) => video.channelId),
+    );
+    const recentSources = new Set(
+      selected.slice(-1).map((video) => video.sourceId),
+    );
+
+    // Prefer a new channel, then a new source, but use the best remaining
+    // video when the catalog does not contain enough variety.
+    const differentChannel = remaining.filter(
+      ({ video }) => !recentChannels.has(video.channelId),
+    );
+    const differentSource = remaining.filter(
+      ({ video }) => !recentSources.has(video.sourceId),
+    );
+    const candidates =
+      differentChannel.length > 0
+        ? differentChannel
+        : differentSource.length > 0
+          ? differentSource
+          : remaining;
+    const bestCandidate = candidates.reduce((best, item) =>
+      item.score > best.score ? item : best,
+    );
+    const bestIndex = remaining.indexOf(bestCandidate);
+
+    const [next] = remaining.splice(bestIndex, 1);
+    selected.push(next.video);
+  }
+
+  return selected;
+}
+
 export function rankForYou(videos: Video[], history: HistoryState, limit = 100) {
   if (videos.length === 0) return [];
 
@@ -77,5 +118,5 @@ export function rankForYou(videos: Video[], history: HistoryState, limit = 100) 
   });
 
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit).map(({ video }) => video);
+  return diversify(scored, limit);
 }
